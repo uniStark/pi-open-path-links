@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1 — 2026-12-10
+
+Windows path fixes.
+
+- Linkify drive-letter paths (`D:/projects/a.md`) and backslash-separated paths
+  (`D:\projects\a.md`, `src\a.ts`). The candidate regex only accepted `/` and
+  rejected a `:` before the path, so Windows paths were never rewritten.
+- Fix the `📂` link on Windows: `dirOf()` sliced on `/`, which never occurs in a
+  Windows path, so it returned `/` and every folder link opened the drive root.
+- Escape `\` in the link label so the Markdown renderer does not consume it as
+  an escape character (`foo\.bar` was displayed as `foo.bar`).
+- Make the test fixtures platform-independent and add Windows coverage.
+- UNC paths (`\\server\share\a.md`) are left untouched; paths containing
+  spaces remain unsupported, since a space splits the pattern.
+
 ## 0.1.0 — 2026-10-26
 
 Initial release.

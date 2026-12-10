@@ -3,21 +3,32 @@
  */
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
  * Candidate path pattern.
  *
  * Supports `./`, `../`, `~/` and absolute prefixes, plus Unicode (CJK) names.
- * Requires at least one `/` and a file extension, which keeps bare tokens like
- * `AGENTS.md`, version strings like `v1.2.3` and URL fragments untouched.
+ * Requires at least one separator and a file extension, which keeps bare tokens
+ * like `AGENTS.md`, version strings like `v1.2.3` and URL fragments untouched.
+ *
+ * Both `/` and `\` are accepted as separators, and a `C:` drive prefix is
+ * recognised, so Windows paths written in either style are linkified as well.
+ * A `\` immediately before the match is rejected, which keeps UNC paths
+ * (`\\server\share\a.md`) from being matched as a partial relative path.
  */
 export const PATH_RE =
-  /(?<![\w@.\-/:)\]>])((?:~\/|\/|\.{1,2}\/)?[\p{L}\p{N}@.+\-]+(?:\/[\p{L}\p{N}@.+\-]+)*\.[A-Za-z][A-Za-z0-9]{0,9})(?![\w\-/])/gu;
+  /(?<![\w@.\-/:)\]>\\])((?:[A-Za-z]:[\\/]|~[\\/]|[\\/]|\.{1,2}[\\/])?[\p{L}\p{N}@.+\-]+(?:[\\/][\p{L}\p{N}@.+\-]+)*\.[A-Za-z][A-Za-z0-9]{0,9})(?![\w\-\/\\])/gu;
 
 /** Anything with an explicit scheme is not a local path. */
 export const REJECT_PREFIX = /^(?:https?|ftp|file|ssh|git|npm|mailto|data):/i;
+
+/** A candidate needs at least one separator (either style) to be a path. */
+const HAS_SEPARATOR = /[\\/]/;
+
+/** Drive-letter prefix, e.g. `D:` — absolute even without a separator check. */
+const HAS_DRIVE = /^[A-Za-z]:/;
 
 export interface LinkifyOptions {
   cwd: string;
@@ -30,18 +41,31 @@ export interface LinkifyOptions {
   isFile?: (abs: string) => boolean;
 }
 
-/** Expand `~/`, `./`, `../` and absolute paths into an absolute path. */
+/** Expand `~/`, `~\`, `./`, `../` and absolute paths into an absolute path. */
 export function expandPath(candidate: string, cwd: string): string {
-  const expanded = candidate.startsWith("~/")
+  const expanded = candidate.startsWith("~/") || candidate.startsWith("~\\")
     ? resolve(homedir(), candidate.slice(2))
     : candidate;
   return isAbsolute(expanded) ? expanded : resolve(cwd, expanded);
 }
 
-/** Directory part of an absolute file path. */
+/**
+ * Directory part of an absolute path.
+ *
+ * Uses `dirname` so Windows backslash paths split correctly; slicing on `/`
+ * returned the drive root for every Windows path.
+ */
 export function dirOf(abs: string): string {
-  const cut = abs.lastIndexOf("/");
-  return cut > 0 ? abs.slice(0, cut) : "/";
+  return dirname(abs);
+}
+
+/**
+ * Escape the label so the Markdown renderer shows the path verbatim: a raw `\`
+ * in link text would otherwise be consumed as an escape character for the next
+ * punctuation character (e.g. the `\.` in `dir\.git`).
+ */
+function labelOf(candidate: string): string {
+  return candidate.replace(/\\/g, "\\\\");
 }
 
 /**
@@ -79,7 +103,8 @@ export function linkifyPaths(markdown: string, options: LinkifyOptions): string 
   // 2) Linkify existing files only.
   text = text.replace(PATH_RE, (raw: string, captured: string) => {
     const candidate = captured.trim();
-    if (!candidate || !candidate.includes("/")) return raw;
+    if (!candidate) return raw;
+    if (!HAS_SEPARATOR.test(candidate) && !HAS_DRIVE.test(candidate)) return raw;
     if (REJECT_PREFIX.test(candidate)) return raw;
 
     const abs = expandPath(candidate, options.cwd);
@@ -92,7 +117,7 @@ export function linkifyPaths(markdown: string, options: LinkifyOptions): string 
     if (!ok) return raw;
 
     const fileUrl = pathToFileURL(abs).href;
-    const fileLink = `[${candidate}](${fileUrl})`;
+    const fileLink = `[${labelOf(candidate)}](${fileUrl})`;
     if (!showFolderLink) return fileLink;
 
     const folderUrl = pathToFileURL(dirOf(abs)).href;

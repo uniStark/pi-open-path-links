@@ -1,6 +1,6 @@
 {
   "name": "pi-open-path-links",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn bare file paths in the pi transcript into clickable links: click the path to open the file with the default application, click 📂 to open its folder in the file manager.",
   "keywords": [
     "pi-package",
