@@ -1,25 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { homedir } from "node:os";
+import { isAbsolute, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { linkifyPaths, expandPath, dirOf, PATH_RE, REJECT_PREFIX } from "../src/linkify.ts";
 
-const cwd = "/work/project";
-const files = new Set([
-  "/work/project/docs/playbooks/handover.md",
-  "/work/project/src/a.ts",
-  "/home/u/notes.md",
-]);
-const exists = (p: string) => files.has(p);
-const isFile = (p: string) => files.has(p);
+// Fixtures are built with `resolve` and matched by suffix, so the suite makes no
+// assumption about the host separator or drive letter.
+const cwd = resolve("/work/project");
+const at = (rel: string) => resolve(cwd, rel);
+const url = (abs: string) => pathToFileURL(abs).href;
+const slash = (p: string) => p.replace(/\\/g, "/");
+
+const known = ["/docs/playbooks/handover.md", "/src/a.ts", "/notes.md"];
+const exists = (p: string) => known.some((suffix) => slash(p).endsWith(suffix));
+const isFile = exists;
 const opts = { cwd, exists, isFile };
 
 test("linkifies an existing relative path", () => {
   const out = linkifyPaths("see docs/playbooks/handover.md now", opts);
-  assert.match(out, /\[docs\/playbooks\/handover\.md\]\(file:\/\/\/work\/project\/docs\/playbooks\/handover\.md\)/);
+  assert.equal(
+    out,
+    `see [docs/playbooks/handover.md](${url(at("docs/playbooks/handover.md"))}) [📂](${url(at("docs/playbooks"))}) now`,
+  );
 });
 
 test("appends a folder link for the containing directory", () => {
   const out = linkifyPaths("see docs/playbooks/handover.md", opts);
-  assert.match(out, /\[📂\]\(file:\/\/\/work\/project\/docs\/playbooks\)/);
+  assert.ok(out.endsWith(`[📂](${url(at("docs/playbooks"))})`), out);
 });
 
 test("folder link can be disabled", () => {
@@ -63,13 +71,10 @@ test("ignores version-like tokens", () => {
 });
 
 test("linkifies absolute and ~ paths", () => {
-  const abs = linkifyPaths("see /work/project/src/a.ts", opts);
-  assert.match(abs, /\[src\/a\.ts\]|\[\/work\/project\/src\/a\.ts\]/);
-  const home = linkifyPaths("see ~/notes.md", {
-    cwd,
-    exists: (p) => p.endsWith("/notes.md"),
-    isFile: () => true,
-  });
+  const absPath = at("src/a.ts");
+  const abs = linkifyPaths(`see ${absPath}`, opts);
+  assert.ok(abs.includes(`](${url(absPath)})`), abs);
+  const home = linkifyPaths("see ~/notes.md", opts);
   assert.match(home, /\[📂\]/);
 });
 
@@ -79,13 +84,14 @@ test("handles multiple paths in one line", () => {
 });
 
 test("expandPath handles ~, relative and absolute", () => {
-  assert.ok(expandPath("docs/x.md", cwd).startsWith("/"));
-  assert.ok(expandPath("/abs/x.md", cwd) === "/abs/x.md");
-  assert.ok(expandPath("~/x.md", cwd).includes("/x.md"));
+  assert.ok(isAbsolute(expandPath("docs/x.md", cwd)));
+  const absPath = at("x.md");
+  assert.equal(expandPath(absPath, cwd), absPath);
+  assert.equal(expandPath("~/x.md", cwd), resolve(homedir(), "x.md"));
 });
 
 test("dirOf returns the parent directory", () => {
-  assert.equal(dirOf("/a/b/c.md"), "/a/b");
+  assert.equal(dirOf(at("a/b/c.md")), at("a/b"));
 });
 
 test("regex rejects scheme-prefixed strings", () => {
@@ -102,4 +108,48 @@ test("CJK file names are supported", () => {
   });
   assert.match(out, /说明文档\.md/);
   assert.match(out, /file:\/\//);
+});
+
+// ---------- Windows path support ----------
+
+test("PATH_RE accepts drive-letter paths with either separator", () => {
+  for (const input of ["D:/projects/demo/AGENTS.md", "D:\\projects\\demo\\AGENTS.md"]) {
+    PATH_RE.lastIndex = 0;
+    assert.equal(PATH_RE.exec(input)?.[1], input);
+  }
+});
+
+test("PATH_RE accepts backslash-separated relative paths", () => {
+  for (const input of ["src\\a.ts", "..\\demo\\AGENTS.md"]) {
+    PATH_RE.lastIndex = 0;
+    assert.equal(PATH_RE.exec(input)?.[1], input);
+  }
+});
+
+const onWindows = process.platform === "win32" ? false : "windows-only path semantics";
+
+test("dirOf splits Windows paths", { skip: onWindows }, () => {
+  assert.equal(dirOf("D:\\projects\\demo\\src\\a.ts"), "D:\\projects\\demo\\src");
+});
+
+test("folder link points at the directory, never at the drive root", { skip: onWindows }, () => {
+  const out = linkifyPaths("see D:\\projects\\demo\\src\\a.ts", opts);
+  assert.equal(
+    out,
+    "see [D:\\\\projects\\\\demo\\\\src\\\\a.ts](file:///D:/projects/demo/src/a.ts) [📂](file:///D:/projects/demo/src)",
+  );
+});
+
+test("backslash relative path is linkified", () => {
+  const out = linkifyPaths("see docs\\playbooks\\handover.md", opts);
+  assert.ok(out.includes("(file:///"), out);
+  assert.match(out, /\[📂\]/);
+});
+
+test("UNC paths are left alone", () => {
+  const input = "\\\\server\\share\\a.md";
+  PATH_RE.lastIndex = 0;
+  assert.equal(PATH_RE.exec(input), null);
+  // exists() always true, so a link would be produced if the path matched at all
+  assert.equal(linkifyPaths(input, { cwd, exists: () => true, isFile: () => true }), input);
 });

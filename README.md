@@ -68,6 +68,8 @@ non-existent paths and URLs untouched.
 | `docs/playbooks/handover.md` (exists) | ✅ |
 | `~/Desktop/notes.md` (exists) | ✅ |
 | `/Users/me/project/src/a.ts` (exists) | ✅ |
+| `D:/projects/demo/src/a.ts` (exists) | ✅ |
+| `D:\projects\demo\src\a.ts` (exists) | ✅ |
 | `docs/playbooks/missing.md` | ❌ not on disk |
 | `AGENTS.md` | ❌ no directory part |
 | `v1.2.3`, `lib/foo.ts` (missing) | ❌ |
@@ -75,7 +77,13 @@ non-existent paths and URLs untouched.
 | `` `cat docs/a.md` `` / fenced code | ❌ code |
 | `[text](https://example.com)` | ❌ already a link |
 
-Unicode (CJK) file names are supported.
+Unicode (CJK) file names are supported. Both `/` and `\` work as separators,
+so Windows paths are linkified in either style, with or without a drive letter.
+
+Two Windows shapes are not supported: UNC paths (`\\server\share\a.md`) and
+paths containing spaces (`C:\Users\me\My Documents\a.md`). A space splits the
+pattern, so at most the tail of such a path can match, and only when that tail
+also exists relative to the working directory.
 
 ---
 
@@ -218,6 +226,8 @@ pi install npm:pi-open-path-links
 | `docs/playbooks/handover.md`（存在） | ✅ |
 | `~/Desktop/notes.md`（存在） | ✅ |
 | `/Users/me/project/src/a.ts`（存在） | ✅ |
+| `D:/projects/demo/src/a.ts`（存在） | ✅ |
+| `D:\projects\demo\src\a.ts`（存在） | ✅ |
 | `docs/playbooks/missing.md` | ❌ 不存在 |
 | `AGENTS.md` | ❌ 无目录分隔符 |
 | `v1.2.3`、`lib/foo.ts`（不存在） | ❌ |
@@ -225,7 +235,11 @@ pi install npm:pi-open-path-links
 | `` `cat docs/a.md` `` / 代码块 | ❌ 代码 |
 | `[text](https://example.com)` | ❌ 已是链接 |
 
-支持中文等 Unicode 文件名。
+支持中文等 Unicode 文件名。`/` 与 `\` 都是合法的分隔符，因此 Windows 路径两种写法都能识别，带不带盘符都可以。
+
+不支持两种 Windows 形态：UNC 路径（`\\server\share\a.md`）与含空格的路径
+（`C:\Users\me\My Documents\a.md`）。空格会把模式截断，最多只能匹配到路径的尾部，
+而且还需要那个尾部恰好以相对路径的形式存在。
 
 ## 命令
 
